@@ -22,6 +22,19 @@ jobs:
         working-directory: backend
       - run: bash scripts/check-privacy.sh
 
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter create --project-name bharat_ai --org in.bharat --platforms android "$RUNNER_TEMP/bharat_android"
+      - run: cp mobile/pubspec.yaml "$RUNNER_TEMP/bharat_android/pubspec.yaml"
+      - run: rm -rf "$RUNNER_TEMP/bharat_android/lib" "$RUNNER_TEMP/bharat_android/test" && cp -R mobile/lib "$RUNNER_TEMP/bharat_android/lib" && cp -R mobile/test "$RUNNER_TEMP/bharat_android/test"
+      - run: cd "$RUNNER_TEMP/bharat_android" && flutter pub get && flutter test
+
   web:
     runs-on: ubuntu-latest
     env:

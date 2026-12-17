@@ -1,10 +1,15 @@
 import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const navy = Color(0xFF17233E);
 const saffron = Color(0xFFEE8737);
+const mediaChannel = MethodChannel('in.bharat.ai/offline_media');
 
 void main() {
   runApp(const BharatAiApp());
@@ -190,13 +195,6 @@ class _StudioPageState extends State<StudioPage> {
 
   @override
   Widget build(BuildContext context) {
-    final titles = [
-      text('Home', 'होम'),
-      text('My projects', 'मेरे प्रोजेक्ट'),
-      text('Downloads', 'डाउनलोड'),
-      text('Settings', 'सेटिंग्स'),
-    ];
-
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 18,
@@ -277,8 +275,8 @@ class _StudioPageState extends State<StudioPage> {
                     title: text('Downloads', 'डाउनलोड'),
                     icon: Icons.download_outlined,
                     message: text(
-                      'No exports yet. Generated downloads will appear here when AI services are connected.',
-                      'अभी कोई एक्सपोर्ट नहीं है। AI सेवाएं जुड़ने पर डाउनलोड यहाँ दिखेंगे।',
+                      'Offline creations are saved to Downloads/BharatAI on recent Android devices. Check that folder with the Files app.',
+                      'नई Android डिवाइस पर ऑफ़लाइन फ़ाइलें Downloads/BharatAI में सेव होती हैं। Files app में यह folder देखें।',
                     ),
                   ),
                   _settingsPage(),
@@ -319,6 +317,29 @@ class _StudioPageState extends State<StudioPage> {
       padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
       children: [
         _heroCard(),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => OfflineCreatePage(isHindi: _isHindi),
+              ),
+            ),
+            leading: const CircleAvatar(
+              backgroundColor: Color(0xFFE8F7F1),
+              child: Icon(Icons.offline_bolt_rounded, color: Color(0xFF379D76)),
+            ),
+            title: Text(text('Offline creative tools', 'ऑफ़लाइन क्रिएटिव टूल')),
+            subtitle: Text(
+              text(
+                'Create an image, silent video, music loop, or record your own voice.',
+                'इमेज, बिना आवाज़ वाला वीडियो, संगीत बनाएं या अपनी आवाज़ रिकॉर्ड करें।',
+              ),
+              style: const TextStyle(fontSize: 10),
+            ),
+            trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 15),
+          ),
+        ),
         const SizedBox(height: 27),
         _sectionTitle(
           text('Create something', 'कुछ नया बनाएं'),
@@ -326,7 +347,7 @@ class _StudioPageState extends State<StudioPage> {
         ),
         const SizedBox(height: 12),
         _creationCard(
-          title: text('AI video', 'AI वीडियो'),
+          title: text('Video project', 'वीडियो प्रोजेक्ट'),
           subtitle: text('Bring your scenes to life', 'अपने दृश्य को कहानी बनाएं'),
           icon: Icons.play_circle_outline_rounded,
           tone: const Color(0xFFFFF0E4),
@@ -335,7 +356,7 @@ class _StudioPageState extends State<StudioPage> {
         ),
         const SizedBox(height: 9),
         _creationCard(
-          title: text('AI music', 'AI संगीत'),
+          title: text('Music project', 'संगीत प्रोजेक्ट'),
           subtitle: text('Find a sound for your story', 'अपने विचारों के लिए धुन बनाएं'),
           icon: Icons.music_note_rounded,
           tone: const Color(0xFFF0EDFF),
@@ -589,8 +610,8 @@ class _StudioPageState extends State<StudioPage> {
           Expanded(
             child: Text(
               text(
-                'Drafts stay on this device. AI generation and account sign-in are not connected yet.',
-                'ड्राफ्ट इसी डिवाइस पर रहते हैं। AI जनरेशन और अकाउंट लॉगिन अभी कनेक्ट नहीं हैं।',
+                  'Drafts stay on this device. AI generation and account sign-in are not connected yet.',
+                  'ड्राफ्ट इसी डिवाइस पर रहते हैं। AI जनरेशन और अकाउंट लॉगिन अभी कनेक्ट नहीं हैं।',
               ),
               style: const TextStyle(color: Color(0xFF8A6A4D), fontSize: 10, height: 1.5),
             ),
@@ -815,6 +836,547 @@ class _ProjectFormState extends State<ProjectForm> {
         fontSize: 11,
       ),
       showCheckmark: false,
+    );
+  }
+}
+
+class OfflineCreatePage extends StatefulWidget {
+  const OfflineCreatePage({required this.isHindi, super.key});
+
+  final bool isHindi;
+
+  @override
+  State<OfflineCreatePage> createState() => _OfflineCreatePageState();
+}
+
+class _OfflineCreatePageState extends State<OfflineCreatePage> {
+  final _titleController = TextEditingController();
+  final _promptController = TextEditingController();
+  bool _busy = false;
+  bool _recording = false;
+  String? _voicePath;
+  Uint8List? _imagePreview;
+  String? _lastOutput;
+
+  String text(String english, String hindi) => widget.isHindi ? hindi : english;
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    _promptController.dispose();
+    super.dispose();
+  }
+
+  String get _title {
+    final value = _titleController.text.trim();
+    return value.isEmpty ? 'Bharat AI creation' : value;
+  }
+
+  String get _prompt {
+    final value = _promptController.text.trim();
+    return value.isEmpty ? 'An Indian sunset over a peaceful landscape' : value;
+  }
+
+  Future<String> _saveBytes({
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+  }) async {
+    final location = await mediaChannel.invokeMethod<String>('saveBytes', {
+      'name': name,
+      'mime': mime,
+      'bytes': bytes,
+    });
+    if (location == null || location.isEmpty) {
+      throw StateError('Android did not return a saved file location.');
+    }
+    return location;
+  }
+
+  Future<void> _run(Future<String> Function() action, String success) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final result = await action();
+      if (!mounted) return;
+      setState(() => _lastOutput = result);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(success)));
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message ?? 'The offline media operation failed.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not create this file: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _createImage() async {
+    await _run(() async {
+      final bytes = await _renderArtwork(_title, _prompt);
+      final location = await _saveBytes(
+        name: 'bharat-${DateTime.now().millisecondsSinceEpoch}.png',
+        mime: 'image/png',
+        bytes: bytes,
+      );
+      if (mounted) setState(() => _imagePreview = bytes);
+      return location;
+    }, text('Image saved to Downloads/BharatAI.', 'इमेज Downloads/BharatAI में सेव हुई।'));
+  }
+
+  Future<void> _createVideo() async {
+    await _run(() async {
+      final location = await mediaChannel.invokeMethod<String>('createVideo', {
+        'title': _title,
+        'prompt': _prompt,
+      });
+      if (location == null || location.isEmpty) {
+        throw StateError('Android did not return a saved video location.');
+      }
+      return location;
+    }, text('Silent 5-second MP4 saved to Downloads/BharatAI.', 'बिना आवाज़ वाला 5-सेकंड MP4 Downloads/BharatAI में सेव हुआ।'));
+  }
+
+  Future<void> _createMusic() async {
+    await _run(() async {
+      final bytes = _makeMusicWav(_prompt);
+      final location = await _saveBytes(
+        name: 'bharat-music-${DateTime.now().millisecondsSinceEpoch}.wav',
+        mime: 'audio/wav',
+        bytes: bytes,
+      );
+      return location;
+    }, text('Offline music loop saved as WAV.', 'ऑफ़लाइन संगीत WAV के रूप में सेव हुआ।'));
+  }
+
+  Future<void> _toggleRecording() async {
+    if (_busy) return;
+    try {
+      if (!_recording) {
+        final approved = await _confirmMicrophoneUse();
+        if (approved != true) return;
+        await mediaChannel.invokeMethod<bool>('startVoiceRecording');
+        if (mounted) setState(() => _recording = true);
+      } else {
+        setState(() => _busy = true);
+        final recording = await mediaChannel.invokeMapMethod<String, dynamic>('stopVoiceRecording');
+        final localPath = recording?['localPath'] as String?;
+        final download = recording?['download'] as String?;
+        if (localPath == null || download == null) {
+          throw StateError('The recording could not be saved.');
+        }
+        if (mounted) {
+          setState(() {
+            _recording = false;
+            _voicePath = localPath;
+            _lastOutput = download;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(text('Voice recording saved on this device.', 'आवाज़ की रिकॉर्डिंग इस डिवाइस पर सेव हुई।'))),
+          );
+        }
+      }
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      setState(() => _recording = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message ?? 'Microphone access is not available.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _recording = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<bool?> _confirmMicrophoneUse() {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(text('Microphone stays on this phone', 'माइक्रोफोन इसी फोन पर रहेगा')),
+        content: Text(text(
+          'BHARAT AI uses the microphone for your voice recording or on-device speech recognition only. Audio is not uploaded. The speech feature works only if Android has an offline recognition service installed.',
+          'BHARAT AI माइक्रोफोन का उपयोग आपकी आवाज़ रिकॉर्ड करने या फोन पर speech पहचानने के लिए करता है। Audio upload नहीं होता। Speech फीचर तभी चलेगा जब Android में offline recognition service हो।',
+        )),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(text('Cancel', 'रद्द करें')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(text('Continue', 'जारी रखें')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _listenOffline() async {
+    if (_busy || _recording) return;
+    final approved = await _confirmMicrophoneUse();
+    if (approved != true) return;
+    setState(() => _busy = true);
+    try {
+      final phrase = await mediaChannel.invokeMethod<String>('listenOffline', {
+        'language': widget.isHindi ? 'hi-IN' : 'en-IN',
+      });
+      if (phrase == null || phrase.trim().isEmpty) {
+        throw StateError('No speech was recognized.');
+      }
+      if (!mounted) return;
+      _promptController.text = phrase;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(text('Offline voice command added to your idea.', 'ऑफ़लाइन voice command आपके आइडिया में जोड़ दिया।'))),
+      );
+    } on PlatformException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message ?? 'On-device speech recognition is unavailable.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _mixVoiceAndMusic() async {
+    final voicePath = _voicePath;
+    if (voicePath == null) return;
+    await _run(() async {
+      final voiceBytes = await mediaChannel.invokeMethod<Uint8List>(
+        'readLocalFile',
+        {'path': voicePath},
+      );
+      if (voiceBytes == null) throw StateError('Could not read the local voice recording.');
+      final musicBytes = _makeMusicWav(_prompt);
+      final mixed = _mixWav(voiceBytes, musicBytes);
+      return _saveBytes(
+        name: 'bharat-mix-${DateTime.now().millisecondsSinceEpoch}.wav',
+        mime: 'audio/wav',
+        bytes: mixed,
+      );
+    }, text('Voice and music mix saved as WAV.', 'आवाज़ और संगीत का मिक्स WAV में सेव हुआ।'));
+  }
+
+  Future<Uint8List> _renderArtwork(String title, String prompt) async {
+    const width = 1080;
+    const height = 1350;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final bounds = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+    final seed = prompt.toLowerCase();
+    final background = seed.contains('night') || seed.contains('रात')
+        ? const [Color(0xFF121D3A), Color(0xFF2E4566)]
+        : seed.contains('forest') || seed.contains('nature') || seed.contains('जंगल')
+            ? const [Color(0xFF13564C), Color(0xFF83AE73)]
+            : const [Color(0xFF17233E), Color(0xFFED9A57)];
+    final paint = Paint()
+      ..shader = ui.Gradient.linear(
+        const Offset(0, 0),
+        Offset(width.toDouble(), height.toDouble()),
+        background,
+      );
+    canvas.drawRect(bounds, paint);
+
+    final random = math.Random(prompt.hashCode);
+    for (var index = 0; index < 38; index++) {
+      final radius = 4 + random.nextDouble() * 14;
+      final x = random.nextDouble() * width;
+      final y = random.nextDouble() * height * .48;
+      canvas.drawCircle(
+        Offset(x, y),
+        radius,
+        Paint()..color = Colors.white.withValues(alpha: .12 + random.nextDouble() * .28),
+      );
+    }
+
+    final horizon = height * .61;
+    final sunPaint = Paint()..color = const Color(0xFFF6CF8A);
+    canvas.drawCircle(Offset(width * .72, horizon - 90), 105, sunPaint);
+
+    final distantHill = Path()
+      ..moveTo(0, horizon + 60)
+      ..quadraticBezierTo(width * .28, horizon - 100, width * .54, horizon + 30)
+      ..quadraticBezierTo(width * .77, horizon + 100, width.toDouble(), horizon - 5)
+      ..lineTo(width.toDouble(), height.toDouble())
+      ..lineTo(0, height.toDouble())
+      ..close();
+    canvas.drawPath(distantHill, Paint()..color = const Color(0xFF315C60));
+
+    final foregroundHill = Path()
+      ..moveTo(0, horizon + 195)
+      ..quadraticBezierTo(width * .34, horizon + 45, width * .62, horizon + 175)
+      ..quadraticBezierTo(width * .82, horizon + 268, width.toDouble(), horizon + 130)
+      ..lineTo(width.toDouble(), height.toDouble())
+      ..lineTo(0, height.toDouble())
+      ..close();
+    canvas.drawPath(foregroundHill, Paint()..color = const Color(0xFF1F665B));
+
+    _drawPosterText(canvas, 'BHARAT AI  •  OFFLINE ART', 64, 112, 28, Colors.white70);
+    _drawPosterText(canvas, title, 64, height * .75, 66, Colors.white, maxLines: 2);
+    _drawPosterText(canvas, prompt, 64, height * .84, 34, Colors.white70, maxLines: 3);
+    _drawPosterText(canvas, 'CREATE WITHOUT LIMITS', 64, height - 76, 22, Colors.white54);
+
+    final image = await recorder.endRecording().toImage(width, height);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (data == null) throw StateError('Image encoding failed.');
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  }
+
+  void _drawPosterText(
+    Canvas canvas,
+    String content,
+    double x,
+    double y,
+    double fontSize,
+    Color color, {
+    int maxLines = 1,
+  }) {
+    final paragraph = ui.ParagraphBuilder(
+      ui.ParagraphStyle(
+        fontFamily: 'sans-serif',
+        fontSize: fontSize,
+        fontWeight: FontWeight.w700,
+        maxLines: maxLines,
+        ellipsis: '…',
+      ),
+    )
+      ..pushStyle(ui.TextStyle(color: color))
+      ..addText(content);
+    final rendered = paragraph.build()
+      ..layout(ui.ParagraphConstraints(width: 940));
+    canvas.drawParagraph(rendered, Offset(x, y));
+  }
+
+  Uint8List _makeMusicWav(String idea) {
+    const sampleRate = 44100;
+    const seconds = 8;
+    const samples = sampleRate * seconds;
+    final output = ByteData(44 + samples * 2);
+    output.setUint8(0, 0x52);
+    output.setUint8(1, 0x49);
+    output.setUint8(2, 0x46);
+    output.setUint8(3, 0x46);
+    output.setUint32(4, 36 + samples * 2, Endian.little);
+    output.setUint8(8, 0x57);
+    output.setUint8(9, 0x41);
+    output.setUint8(10, 0x56);
+    output.setUint8(11, 0x45);
+    output.setUint8(12, 0x66);
+    output.setUint8(13, 0x6d);
+    output.setUint8(14, 0x74);
+    output.setUint8(15, 0x20);
+    output.setUint32(16, 16, Endian.little);
+    output.setUint16(20, 1, Endian.little);
+    output.setUint16(22, 1, Endian.little);
+    output.setUint32(24, sampleRate, Endian.little);
+    output.setUint32(28, sampleRate * 2, Endian.little);
+    output.setUint16(32, 2, Endian.little);
+    output.setUint16(34, 16, Endian.little);
+    output.setUint8(36, 0x64);
+    output.setUint8(37, 0x61);
+    output.setUint8(38, 0x74);
+    output.setUint8(39, 0x61);
+    output.setUint32(40, samples * 2, Endian.little);
+
+    const notes = [261.63, 329.63, 392.0, 329.63, 293.66, 349.23, 440.0, 349.23];
+    final offset = 44;
+    for (var index = 0; index < samples; index++) {
+      final step = (index ~/ (sampleRate ~/ 2)) % notes.length;
+      final timeInNote = (index % (sampleRate ~/ 2)) / sampleRate;
+      final frequency = notes[(step + idea.hashCode.abs() % notes.length) % notes.length];
+      final attack = math.min(1.0, timeInNote / .035);
+      final release = math.min(1.0, (0.5 - timeInNote) / .07);
+      final envelope = math.max(0.0, math.min(attack, release));
+      final phase = 2 * math.pi * frequency * timeInNote;
+      final tone = math.sin(phase) * .55 +
+          math.sin(phase * 2) * .18 +
+          math.sin(phase * 3) * .08;
+      final value = (tone * envelope * .25 * 32767).round().clamp(-32768, 32767).toInt();
+      output.setInt16(offset + index * 2, value, Endian.little);
+    }
+    return output.buffer.asUint8List();
+  }
+
+  Uint8List _mixWav(Uint8List voice, Uint8List music) {
+    if (voice.length < 46 || music.length < 46) {
+      throw StateError('Voice or music audio is too short to mix.');
+    }
+    if (String.fromCharCodes(voice.sublist(0, 4)) != 'RIFF' ||
+        String.fromCharCodes(music.sublist(0, 4)) != 'RIFF') {
+      throw StateError('The local voice recording is not valid WAV audio.');
+    }
+    final voiceSamples = ByteData.sublistView(voice);
+    final musicSamples = ByteData.sublistView(music);
+    final voiceCount = (voice.length - 44) ~/ 2;
+    final musicCount = (music.length - 44) ~/ 2;
+    if (voiceCount <= 0 || musicCount <= 0) throw StateError('There is no audio to mix.');
+    final mixed = ByteData(44 + voiceCount * 2);
+    mixed.buffer.asUint8List().setRange(0, 44, voice);
+    for (var index = 0; index < voiceCount; index++) {
+      final voiceSample = voiceSamples.getInt16(44 + index * 2, Endian.little) * .78;
+      final musicSample = musicSamples.getInt16(44 + (index % musicCount) * 2, Endian.little) * .26;
+      mixed.setInt16(
+        44 + index * 2,
+        (voiceSample + musicSample).round().clamp(-32768, 32767).toInt(),
+        Endian.little,
+      );
+    }
+    mixed.setUint32(4, mixed.lengthInBytes - 8, Endian.little);
+    mixed.setUint32(40, voiceCount * 2, Endian.little);
+    return mixed.buffer.asUint8List();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disabled = _busy || _recording;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(text('Offline creative tools', 'ऑफ़लाइन क्रिएटिव टूल')),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF7F1),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Text(
+              text(
+                'Everything here runs on your phone. The image and short video are illustrated templates, the music is synthesized tones (not instruments), and voice recording is your own microphone recording. Nothing is uploaded.',
+                'यहाँ सब कुछ आपके फोन पर चलता है। इमेज और छोटा वीडियो चित्रित टेम्पलेट हैं, संगीत synthesized tones है (असली वाद्य नहीं), और आवाज़ आपके माइक्रोफोन की रिकॉर्डिंग है। कुछ भी upload नहीं होता।',
+              ),
+              style: const TextStyle(fontSize: 11, height: 1.55, color: Color(0xFF35664F)),
+            ),
+          ),
+          const SizedBox(height: 17),
+          TextField(
+            controller: _titleController,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: text('Title', 'शीर्षक'),
+              hintText: text('A monsoon evening', 'मानसून की शाम'),
+            ),
+          ),
+          const SizedBox(height: 11),
+          TextField(
+            controller: _promptController,
+            minLines: 3,
+            maxLines: 5,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              alignLabelWithHint: true,
+              labelText: text('Describe your scene or mood', 'अपना दृश्य या मूड बताएं'),
+              hintText: text('Sunset over the hills, calm and warm…', 'पहाड़ियों पर सूर्यास्त, शांत और गर्म…'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: disabled ? null : _listenOffline,
+            icon: const Icon(Icons.mic_none_rounded),
+            label: Text(text('Speak idea (on-device only)', 'आइडिया बोलें (केवल फोन पर)')),
+          ),
+          const SizedBox(height: 16),
+          _actionButton(
+            label: text('Create illustrated PNG', 'चित्रित PNG बनाएं'),
+            icon: Icons.image_outlined,
+            onPressed: disabled ? null : _createImage,
+          ),
+          const SizedBox(height: 8),
+          _actionButton(
+            label: text('Create 5-second silent MP4', '5-सेकंड बिना आवाज़ वाला MP4 बनाएं'),
+            icon: Icons.movie_creation_outlined,
+            onPressed: disabled ? null : _createVideo,
+          ),
+          const SizedBox(height: 8),
+          _actionButton(
+            label: text('Create 8-second music loop (WAV)', '8-सेकंड संगीत loop (WAV) बनाएं'),
+            icon: Icons.music_note_rounded,
+            onPressed: disabled ? null : _createMusic,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _toggleRecording,
+            icon: Icon(_recording ? Icons.stop_circle_outlined : Icons.mic_none_rounded),
+            label: Text(_recording
+                ? text('Stop and save voice', 'रोकें और आवाज़ सेव करें')
+                : text('Record your voice on this phone', 'इस फोन पर अपनी आवाज़ रिकॉर्ड करें')),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              foregroundColor: _recording ? Colors.red.shade700 : navy,
+            ),
+          ),
+          if (_voicePath != null) ...[
+            const SizedBox(height: 8),
+            _actionButton(
+              label: text('Mix your voice with generated music (WAV)', 'अपनी आवाज़ को संगीत के साथ मिक्स करें (WAV)'),
+              icon: Icons.graphic_eq_rounded,
+              onPressed: disabled ? null : _mixVoiceAndMusic,
+            ),
+          ],
+          if (_busy) ...[
+            const SizedBox(height: 16),
+            const Center(child: CircularProgressIndicator()),
+          ],
+          if (_imagePreview != null) ...[
+            const SizedBox(height: 18),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.memory(_imagePreview!, fit: BoxFit.cover),
+            ),
+          ],
+          if (_lastOutput != null) ...[
+            const SizedBox(height: 14),
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.check_circle_outline, color: Color(0xFF379D76)),
+                title: Text(text('Saved on your device', 'आपके डिवाइस पर सेव हुआ')),
+                subtitle: SelectableText(
+                  _lastOutput!,
+                  style: const TextStyle(fontSize: 9),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 18),
+          Text(
+            text(
+              'No photorealistic AI video, instrument music, or synthetic human voice is included. Video exports are silent. Voice + music can be mixed into a WAV file; adding audio to an MP4 is not implemented. Voice recordings are limited to 2 minutes.',
+              'Photorealistic AI video, वाद्य संगीत या synthetic human voice शामिल नहीं है। वीडियो बिना आवाज़ export होता है। Voice + music WAV में mix होता है; MP4 में audio नहीं जुड़ता। Voice recording 2 मिनट तक है।',
+            ),
+            style: const TextStyle(color: Color(0xFF8491A3), fontSize: 10, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actionButton({
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) {
+    return FilledButton.tonalIcon(
+      onPressed: onPressed,
+      icon: Icon(icon),
+      label: Text(label),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(48),
+        alignment: Alignment.centerLeft,
+      ),
     );
   }
 }
