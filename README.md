@@ -21,7 +21,7 @@ BHARAT AI is being built in small, testable phases. The selected privacy mode is
 - The Android app has no internet permission in the release build. Drafts remain in app-private storage.
 - The browser app's CSP allows network connections only to its own origin; source checks reject common outbound request clients.
 - There is no login, cloud sync, analytics, ads, or third-party AI provider in this build.
-- **This is not yet end-to-end encryption or encrypted-at-rest storage.** Browser local storage and Android app-private preferences are not encrypted by this app. Anyone with access to an unlocked device/browser profile may be able to read local drafts.
+- **This is not end-to-end encryption or app-level encrypted-at-rest storage.** Drafts rely on the browser profile and Android app sandbox/device encryption provided by the operating system. Anyone with access to an unlocked device/browser profile may be able to read local drafts.
 - Hosting providers may see basic connection metadata when serving the website. Do not describe the hosted website as having zero data collection by all infrastructure.
 
 No system can make the privacy rule impossible for the repository owner or a person who rebuilds/modifies the app to change. CI checks and the Android permission check help catch accidental network additions, but repository administrators can change those checks. For stronger governance, require reviewed pull requests and publish verifiable signed releases.
@@ -83,7 +83,7 @@ Flutter app ── local app storage (no INTERNET permission)
 
 ### Next milestones
 
-1. Add passphrase-based encryption for browser drafts and Android Keystore-backed encryption for mobile drafts.
+1. Revisit optional app-level encryption without transmitting or syncing keys.
 2. Evaluate small on-device prompt and voice models that fit supported phones; generation must remain offline.
 3. Measure device support and performance before promising video/music generation.
 
