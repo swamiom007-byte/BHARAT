@@ -20,9 +20,12 @@ jobs:
         working-directory: backend
       - run: python -m unittest discover -s tests -v
         working-directory: backend
+      - run: bash scripts/check-privacy.sh
 
   web:
     runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

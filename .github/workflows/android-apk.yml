@@ -34,6 +34,11 @@ jobs:
           rm -rf "$RUNNER_TEMP/bharat_android/lib"
           cp -R mobile/lib "$RUNNER_TEMP/bharat_android/lib"
           sed -i 's/android:label="bharat_ai"/android:label="BHARAT AI"/' "$RUNNER_TEMP/bharat_android/android/app/src/main/AndroidManifest.xml"
+          find "$RUNNER_TEMP/bharat_android/android/app/src" -name AndroidManifest.xml -exec sed -i '/android.permission.INTERNET/d' {} +
+          if grep -R "android.permission.INTERNET" "$RUNNER_TEMP/bharat_android/android/app/src"; then
+            echo "Privacy check failed: Android INTERNET permission is present."
+            exit 1
+          fi
           cd "$RUNNER_TEMP/bharat_android"
           flutter pub get
           flutter build apk --release

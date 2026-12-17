@@ -146,12 +146,6 @@ button { cursor: pointer; }
 .modal-actions .primary-button { margin: 0; }
 .secondary-button { min-height: 40px; padding: 0 15px; border: 1px solid #e7eaf0; border-radius: 7px; color: #657187; background: #fff; font-size: 11px; font-weight: 600; }
 .secondary-button:hover { background: #f8f9fb; }
-.secondary-button:disabled { cursor: wait; opacity: .6; }
-.ai-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
-.ai-actions .secondary-button { min-height: 35px; padding: 0 11px; }
-.ai-cost-note { margin: 9px 0 0; color: #929eae; font-size: 10px; line-height: 1.5; }
-.voice-preview { display: grid; gap: 8px; margin-top: 12px; color: #5b687d; font-size: 10px; }
-.voice-preview audio { width: 100%; height: 38px; }
 .privacy-note { margin-top: 16px; padding-top: 13px; border-top: 1px solid #f0f2f5; color: #98a2b0; font-size: 9px; line-height: 1.5; }
 .privacy-note span { color: #57a47d; margin-right: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
