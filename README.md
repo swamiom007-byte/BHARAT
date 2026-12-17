@@ -2,7 +2,7 @@
 
 **CREATE WITHOUT LIMITS** — Made in India, created for the world.
 
-BHARAT AI is being built in small, testable phases. The current repository contains the first web-studio milestone: a responsive English/Hindi interface, project draft forms saved in the current browser, and a FastAPI health endpoint. **Video, music, voice generation, cloud storage, and login are not connected in this milestone.** Drafts stay in that browser's local storage and do not sync between devices.
+BHARAT AI is being built in small, testable phases. The web studio has responsive English/Hindi UI and browser-local project drafts. The backend now has an optional OpenAI prompt/script improver and text-to-speech preview. **These require your own OpenAI API account and may incur charges. Cinematic video generation, original music audio generation, login, and cloud sync are not connected.** Drafts stay in that browser's local storage and do not sync between devices.
 
 ## What is included now
 
@@ -10,7 +10,8 @@ BHARAT AI is being built in small, testable phases. The current repository conta
 - English and Hindi UI switching; the choice is remembered in the current browser.
 - Video, music, and voice project draft form with basic required-field validation.
 - Project drafts are stored in browser local storage. Clearing site data removes them.
-- FastAPI `/api/v1/health` endpoint as the first shared web/Android backend foundation.
+- FastAPI `/api/v1/health`, `/api/v1/creative/prompt-assist`, and `/api/v1/creative/voice` endpoints.
+- OpenAI API key is read only by the backend process. AI endpoints stay disabled unless explicitly enabled.
 - GitHub Actions web lint/build checks.
 
 ## Run the website
@@ -46,7 +47,31 @@ On Windows, activate with `.venv\Scripts\activate`. Check `http://127.0.0.1:8000
 
 **हिंदी:** Windows पर `.venv\Scripts\activate` चलाएं। Health check `http://127.0.0.1:8000/api/v1/health` पर और API docs `http://127.0.0.1:8000/docs` पर देखें।
 
-The API currently serves only a health check. CORS is intentionally limited to the local web development origin; configure exact production origins before deployment. Do not put secret keys in frontend code or commit `.env` files.
+### Enable prompt and voice features locally
+
+1. Create an OpenAI API account and add billing/usage limits there. ChatGPT subscriptions do not automatically include API credits.
+2. Start the backend with the API key set only in the backend shell:
+
+   ```bash
+   cd backend
+   OPENAI_API_KEY="your-key" BHARAT_AI_ENABLE_GENERATION=true uvicorn app.main:app --reload
+   ```
+
+   PowerShell:
+
+   ```powershell
+   $env:OPENAI_API_KEY="your-key"
+   $env:BHARAT_AI_ENABLE_GENERATION="true"
+   uvicorn app.main:app --reload
+   ```
+
+3. In a separate terminal, run the web app with `npm run dev`. Open the studio, create a draft, then use **Improve idea with AI** or choose **Voiceover** and **Generate voice preview**.
+
+The browser calls the local backend at `http://127.0.0.1:8000/api/v1` by default. Change it with `NEXT_PUBLIC_BHARAT_API_URL` if your local setup needs another URL. The prompt endpoint uses `OPENAI_TEXT_MODEL` (defaults to `gpt-4o-mini`); voice preview uses `OPENAI_TTS_MODEL` (defaults to `tts-1`). Availability and pricing depend on your OpenAI API account and model access.
+
+**हिंदी:** OpenAI API account और billing/usage limit सेट करें—ChatGPT subscription में API credits शामिल होना जरूरी नहीं। API key केवल backend terminal में रखें। फिर वेबसाइट में draft बनाकर **Improve idea with AI** दबाएं। Voice के लिए **Voiceover → Generate voice preview** चुनें। इस्तेमाल का शुल्क लग सकता है।
+
+These endpoints currently have no user authentication or per-user quotas. They are disabled by default; enable them only for a private local test. **Do not deploy the enabled generation API publicly** until authentication, rate limiting, spending limits, and abuse protection are implemented. The Flutter app does not call these endpoints yet.
 
 ## Deploy the website from GitHub
 
@@ -57,9 +82,9 @@ The GitHub Actions workflow runs lint and a production build on pushes to `main`
 3. Keep the detected Next.js build settings (`npm run build`); no environment variables are needed for this starter.
 4. Deploy and open the generated URL. Preview builds may be created for pull requests.
 
-Free tiers and usage quotas can change; confirm current limits and terms with the provider before relying on them. Do not deploy the API publicly until authentication, rate limiting, storage controls, and production CORS settings are implemented.
+Free tiers and usage quotas can change; confirm current limits and terms with the provider before relying on them. Do not deploy the generation API publicly until authentication, rate limiting, storage controls, spending limits, and production CORS settings are implemented.
 
-**हिंदी:** GitHub repo को Vercel जैसे Next.js hosting provider से जोड़ें और default build settings रखें। Free plan की limits बदल सकती हैं—पहले provider की मौजूदा शर्तें देखें। Authentication और सुरक्षा पूरी होने से पहले API को public deploy न करें।
+**हिंदी:** GitHub repo को Vercel जैसे Next.js hosting provider से जोड़ें और default build settings रखें। Free plan की limits बदल सकती हैं—पहले provider की मौजूदा शर्तें देखें। Authentication और सुरक्षा पूरी होने से पहले generation API को public deploy न करें।
 
 ## Planned shared architecture
 

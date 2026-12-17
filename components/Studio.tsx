@@ -26,6 +26,12 @@ const copy = {
     video: "AI video",
     music: "AI music",
     voice: "Voiceover",
+    improvePrompt: "Improve idea with AI",
+    improveBusy: "Improving…",
+    speak: "Generate voice preview",
+    speakBusy: "Generating voice…",
+    aiSetup: "AI needs a configured backend and OpenAI API account. API usage may cost money.",
+    generatedVoice: "Generated voice preview",
     newProject: "New project",
     recent: "Recent projects",
     viewAll: "View all",
@@ -33,7 +39,7 @@ const copy = {
     emptyHelp: "Create a project draft to keep your ideas in one place.",
     createFirst: "Create your first project",
     usage: "Free studio",
-    usageDetail: "Draft projects are saved on this device. AI generation is not connected yet.",
+    usageDetail: "Drafts stay on this device. Prompt and voice AI need backend setup; video and music generation aren't connected.",
     modalTitle: "Start a creative project",
     projectName: "Project name",
     prompt: "Describe your idea",
@@ -65,6 +71,12 @@ const copy = {
     video: "AI वीडियो",
     music: "AI संगीत",
     voice: "वॉइसओवर",
+    improvePrompt: "AI से आइडिया बेहतर करें",
+    improveBusy: "बेहतर कर रहे हैं…",
+    speak: "आवाज़ का नमूना बनाएं",
+    speakBusy: "आवाज़ बना रहे हैं…",
+    aiSetup: "AI के लिए backend और OpenAI API account चाहिए। API इस्तेमाल का शुल्क लग सकता है।",
+    generatedVoice: "बनी हुई आवाज़ का नमूना",
     newProject: "नया प्रोजेक्ट",
     recent: "हाल के प्रोजेक्ट",
     viewAll: "सभी देखें",
@@ -72,7 +84,7 @@ const copy = {
     emptyHelp: "अपने विचारों को एक जगह रखने के लिए प्रोजेक्ट ड्राफ्ट बनाएं।",
     createFirst: "पहला प्रोजेक्ट बनाएं",
     usage: "मुफ़्त स्टूडियो",
-    usageDetail: "ड्राफ्ट इस डिवाइस पर सेव होते हैं। AI जनरेशन अभी कनेक्ट नहीं है।",
+    usageDetail: "ड्राफ्ट इसी डिवाइस पर रहते हैं। AI prompt और voice के लिए backend सेटअप चाहिए; वीडियो और संगीत जनरेशन अभी नहीं जुड़ा।",
     modalTitle: "नया क्रिएटिव प्रोजेक्ट शुरू करें",
     projectName: "प्रोजेक्ट का नाम",
     prompt: "अपना आइडिया बताएं",
@@ -102,6 +114,7 @@ const navItems: { key: Section; icon: string }[] = [
 ];
 
 const typeIcons: Record<ProjectType, string> = { Video: "▶", Music: "♫", Voice: "◖" };
+const apiBase = (process.env.NEXT_PUBLIC_BHARAT_API_URL ?? "http://127.0.0.1:8000/api/v1").replace(/\/$/, "");
 
 function readStored<T>(key: string, fallback: T): T {
   try {
@@ -122,6 +135,8 @@ export default function Studio() {
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
   const [projectType, setProjectType] = useState<ProjectType>("Video");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [voiceUrl, setVoiceUrl] = useState("");
   const t = copy[language];
 
   useEffect(() => {
@@ -132,6 +147,12 @@ export default function Studio() {
       document.documentElement.lang = savedLanguage;
     }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (voiceUrl) URL.revokeObjectURL(voiceUrl);
+    };
+  }, [voiceUrl]);
 
   const sectionTitle = useMemo(
     () => navItems.find((item) => item.key === section)?.key ?? "home",
@@ -149,7 +170,61 @@ export default function Studio() {
     setTitle("");
     setPrompt("");
     setNotice("");
+    setVoiceUrl("");
     setModalOpen(true);
+  }
+
+  async function improvePrompt() {
+    if (prompt.trim().length < 8) {
+      setNotice(t.required);
+      return;
+    }
+    setAiBusy(true);
+    setNotice("");
+    try {
+      const response = await fetch(`${apiBase}/creative/prompt-assist`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: prompt.trim(),
+          creation_type: projectType.toLowerCase(),
+          language,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail ?? `Request failed (${response.status}).`);
+      setPrompt(result.improved_prompt);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "AI request failed.");
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  async function generateVoicePreview() {
+    if (!prompt.trim()) {
+      setNotice(t.required);
+      return;
+    }
+    setAiBusy(true);
+    setNotice("");
+    try {
+      const response = await fetch(`${apiBase}/creative/voice`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: prompt.trim() }),
+      });
+      if (!response.ok) {
+        const result = await response.json();
+        throw new Error(result.detail ?? `Request failed (${response.status}).`);
+      }
+      const nextUrl = URL.createObjectURL(await response.blob());
+      setVoiceUrl(nextUrl);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Voice generation failed.");
+    } finally {
+      setAiBusy(false);
+    }
   }
 
   function saveProject(event: FormEvent<HTMLFormElement>) {
@@ -308,7 +383,7 @@ export default function Studio() {
               </label>
             </InfoPage>
           )}
-          {notice && <div className="toast" role="status">{notice}</div>}
+          {notice && !modalOpen && <div className="toast" role="status">{notice}</div>}
           <footer className="page-footer"><span>BHARAT AI · MADE IN INDIA, CREATED FOR THE WORLD</span><span>01 / CREATIVE STUDIO</span></footer>
         </div>
       </section>
@@ -342,12 +417,29 @@ export default function Studio() {
               <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder={t.promptPlaceholder} rows={4} maxLength={500} />
               <span className="field-hint">{prompt.length}/500</span>
             </label>
+            <div className="ai-actions">
+              <button type="button" className="secondary-button" onClick={improvePrompt} disabled={aiBusy}>
+                {aiBusy ? t.improveBusy : `✦ ${t.improvePrompt}`}
+              </button>
+              {projectType === "Voice" && (
+                <button type="button" className="secondary-button" onClick={generateVoicePreview} disabled={aiBusy}>
+                  {aiBusy ? t.speakBusy : `♫ ${t.speak}`}
+                </button>
+              )}
+            </div>
+            {voiceUrl && (
+              <div className="voice-preview">
+                <span>{t.generatedVoice}</span>
+                <audio controls src={voiceUrl} />
+              </div>
+            )}
+            <p className="ai-cost-note">{t.aiSetup}</p>
             {notice && <p className="form-error" role="alert">{notice}</p>}
             <div className="modal-actions">
               <button type="button" className="secondary-button" onClick={() => setModalOpen(false)}>{t.cancel}</button>
               <button type="submit" className="primary-button">{t.save} <span>→</span></button>
             </div>
-            <div className="privacy-note"><span>◉</span> This draft stays in this browser. No AI generation or cloud upload happens yet.</div>
+            <div className="privacy-note"><span>◉</span> Drafts stay in this browser. AI requests go through your backend; keep the OpenAI API key out of frontend code.</div>
           </form>
         </div>
       )}
