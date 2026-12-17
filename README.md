@@ -50,18 +50,13 @@ On Windows, activate with `.venv\Scripts\activate`. Check `http://127.0.0.1:8000
 ### Enable prompt and voice features locally
 
 1. Create an OpenAI API account and add billing/usage limits there. ChatGPT subscriptions do not automatically include API credits.
-2. Start the backend with the API key set only in the backend shell:
+2. Set the API key in the backend shell without putting its value in your command history, then start the backend:
 
    ```bash
    cd backend
-   OPENAI_API_KEY="your-key" BHARAT_AI_ENABLE_GENERATION=true uvicorn app.main:app --reload
-   ```
-
-   PowerShell:
-
-   ```powershell
-   $env:OPENAI_API_KEY="your-key"
-   $env:BHARAT_AI_ENABLE_GENERATION="true"
+   read -rsp "OpenAI API key: " OPENAI_API_KEY; echo
+   export OPENAI_API_KEY
+   export BHARAT_AI_ENABLE_GENERATION=true
    uvicorn app.main:app --reload
    ```
 
@@ -72,6 +67,33 @@ The browser calls the local backend at `http://127.0.0.1:8000/api/v1` by default
 **हिंदी:** OpenAI API account और billing/usage limit सेट करें—ChatGPT subscription में API credits शामिल होना जरूरी नहीं। API key केवल backend terminal में रखें। फिर वेबसाइट में draft बनाकर **Improve idea with AI** दबाएं। Voice के लिए **Voiceover → Generate voice preview** चुनें। इस्तेमाल का शुल्क लग सकता है।
 
 These endpoints currently have no user authentication or per-user quotas. They are disabled by default; enable them only for a private local test. **Do not deploy the enabled generation API publicly** until authentication, rate limiting, spending limits, and abuse protection are implemented. The Flutter app does not call these endpoints yet.
+
+### Use the web studio from Android with a private Codespace
+
+1. Create an OpenAI API key in the OpenAI Platform and configure billing/usage alerts. ChatGPT subscriptions do not automatically include API credits.
+2. In GitHub **Settings → Codespaces → Secrets**, add a secret named `OPENAI_API_KEY`, and grant it access only to `swamiom007-byte/BHARAT`. Add it before creating the Codespace; restart an existing Codespace after changing secrets.
+3. Open this repository, choose **Code → Codespaces → Create codespace on main**. Codespaces availability and quotas depend on your GitHub plan.
+4. In the Codespace terminal, start the backend:
+
+   ```bash
+   cd /workspaces/BHARAT/backend
+   python -m venv .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   export BHARAT_AI_ENABLE_GENERATION=true
+   export BHARAT_AI_WEB_ORIGINS="https://${CODESPACE_NAME}-3000.app.github.dev"
+   .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+   ```
+
+5. In a second terminal, start the website:
+
+   ```bash
+   cd /workspaces/BHARAT
+   NEXT_PUBLIC_BHARAT_API_URL="https://${CODESPACE_NAME}-8000.app.github.dev/api/v1" npm run dev -- --hostname 0.0.0.0
+   ```
+
+6. In the Codespaces **Ports** tab, keep ports **3000 and 8000 Private**. Open the port 3000 URL on your Android phone while signed into GitHub.
+
+The backend has no login or rate limiting yet: keep both forwarded ports private. This lets you use the **web studio in your phone browser**; the installed Flutter APK is not connected to AI yet. Never make these ports public or deploy the enabled generation API publicly.
 
 ## Deploy the website from GitHub
 
